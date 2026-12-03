@@ -33,6 +33,30 @@ function rebase_onto
       rebase --onto "$base" HEAD~1
 }
 
+# Recreates HEAD with the REST API and points the PR branch at it. GitHub
+# signs commits that a GitHub App creates through the API when the request
+# omits `committer`, so the commit passes "Commits must have verified
+# signatures". A commit made with `git rebase` in CI is unsigned.
+function push_signed
+{
+    pr="$1"
+    branch=$(gh pr view "$pr" --json headRefName --jq ".headRefName")
+
+    sha=$(gh_api --jq ".sha" \
+       "/repos/${GITHUB_REPOSITORY}/git/commits" \
+       -f message="$(git show -s --format='%B')" \
+       -f tree="$(git rev-parse 'HEAD^{tree}')" \
+       -f "parents[]=$(git rev-parse HEAD~1)" \
+       -f "author[name]=$(git show -s --format='%an')" \
+       -f "author[email]=$(git show -s --format='%ae')" \
+       -f "author[date]=$(git show -s --format='%aI')")
+
+    gh_api --silent -X PATCH \
+       "/repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}" \
+       -f sha="$sha" \
+       -F force=true
+}
+
 function try_update_with
 {
     pr="$1"
@@ -41,7 +65,7 @@ function try_update_with
     gh pr checkout "$pr" >/dev/null 2>&1
 
     if rebase_onto "$base"; then
-        git push origin --force-with-lease --quiet
+        push_signed "$pr"
         gh pr edit --base "${base#*/}" >/dev/null
         echo "...✅"
     else
