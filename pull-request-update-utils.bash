@@ -34,9 +34,10 @@ function rebase_onto
 }
 
 # Recreates HEAD with the REST API and points the PR branch at it. GitHub
-# signs commits that a GitHub App creates through the API when the request
-# omits `committer`, so the commit passes "Commits must have verified
-# signatures". A commit made with `git rebase` in CI is unsigned.
+# signs commits that a GitHub App creates through the API only when the
+# request omits both `author` and `committer`, so the commit passes "Commits
+# must have verified signatures". A commit made with `git rebase` in CI is
+# unsigned. The app becomes the author, so a trailer credits the original one.
 function push_signed
 {
     pr="$1"
@@ -47,14 +48,19 @@ function push_signed
     scratch="refs/pull-request-update/${pr}"
     git push --quiet --force origin "HEAD:${scratch}"
 
+    # A commit that an earlier update made already carries the trailer.
+    message=$(git show -s --format='%B')
+    author=$(git show -s --format='%an <%ae>')
+    if [[ "$author" != *"[bot]"* ]]; then
+        message=$(git interpret-trailers --if-exists addIfDifferent \
+           --trailer "Co-authored-by: $author" <<< "$message")
+    fi
+
     sha=$(gh_api --jq ".sha" \
        "/repos/${GITHUB_REPOSITORY}/git/commits" \
-       -f message="$(git show -s --format='%B')" \
+       -f message="$message" \
        -f tree="$(git rev-parse 'HEAD^{tree}')" \
-       -f "parents[]=$(git rev-parse HEAD~1)" \
-       -f "author[name]=$(git show -s --format='%an')" \
-       -f "author[email]=$(git show -s --format='%ae')" \
-       -f "author[date]=$(git show -s --format='%aI')")
+       -f "parents[]=$(git rev-parse HEAD~1)")
 
     gh_api --silent -X PATCH \
        "/repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}" \
