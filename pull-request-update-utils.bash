@@ -42,6 +42,11 @@ function push_signed
     pr="$1"
     branch=$(gh pr view "$pr" --json headRefName --jq ".headRefName")
 
+    # The API only builds commits from objects GitHub has. Upload the rebased
+    # tree through a ref outside refs/heads/, which triggers no workflows.
+    scratch="refs/pull-request-update/${pr}"
+    git push --quiet --force origin "HEAD:${scratch}"
+
     sha=$(gh_api --jq ".sha" \
        "/repos/${GITHUB_REPOSITORY}/git/commits" \
        -f message="$(git show -s --format='%B')" \
@@ -55,6 +60,8 @@ function push_signed
        "/repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}" \
        -f sha="$sha" \
        -F force=true
+
+    git push --quiet origin --delete "$scratch"
 }
 
 function try_update_with
