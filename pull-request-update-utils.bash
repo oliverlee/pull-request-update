@@ -16,8 +16,8 @@ function pull_requests_with_base
 
     gh pr list \
        --base "$base" \
-       --json number \
-       --jq ".[] | .number"
+       --json number,autoMergeRequest,commits \
+       --jq ".[] | select(.autoMergeRequest != null and (.commits | length) == 1) | .number"
 }
 
 function rebase_onto
